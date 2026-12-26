@@ -419,7 +419,23 @@ def pop_prm_hdf5(h5file: h5py.File, file_name: str, mode: str, xl: int, xh: int,
     prm.clock_start = t0 + (t_zdt0 + yl / prm.prf) / 86400.0
     prm.SC_clock_start = prm.clock_start + yr * 1000.0
 
-    prm.fdd1 = 0.0
+    # Mirrors read_mean_doppler() in make_slc_nsr.c:413-485 & 569-571
+    dop_path = f"/science/LSAR/RSLC/metadata/processingInformation/parameters/frequency{freq}/dopplerCentroid"
+    prm.fdd1 = None
+    if dop_path in h5file:
+        dop_ds = h5file[dop_path]
+        dop_vals = np.asarray(dop_ds[()], dtype=np.float64)
+        valid = np.isfinite(dop_vals)
+        if "_FillValue" in dop_ds.attrs:
+            fill_val = float(np.asarray(dop_ds.attrs["_FillValue"]).ravel()[0])
+            if np.isfinite(fill_val):
+                valid &= (dop_vals != fill_val)
+        if np.any(valid):
+            prm.fdd1 = float(np.mean(dop_vals[valid]))
+        else:
+            print(f"Warning: no usable Doppler centroid in {dop_path}; omitting fdd1.", file=sys.stderr)
+    else:
+        print(f"Warning: no usable Doppler centroid in {dop_path}; omitting fdd1.", file=sys.stderr)
     prm.fddd1 = 0.0
 
     orbit_pass = h5file["/science/LSAR/identification/orbitPassDirection"][()]
@@ -491,7 +507,8 @@ def write_prm(prm: PRM, fp) -> None:
     fp.write("Q_mean\t\t\t= %g \n" % prm.xmq)
     fp.write("equatorial_radius\t= %.6f \n" % prm.ra)
     fp.write("polar_radius\t\t= %.6f \n" % prm.rc)
-    fp.write("fdd1\t\t\t= %.6f \n" % prm.fdd1)
+    if prm.fdd1 is not None:
+        fp.write("fdd1\t\t\t= %.6f \n" % prm.fdd1)
     fp.write("fddd1\t\t\t= %.6f \n" % prm.fddd1)
     fp.write("sub_int_r               = %.6f \n" % prm.sub_int_r)
     fp.write("sub_int_a               = %.6f \n" % prm.sub_int_a)
